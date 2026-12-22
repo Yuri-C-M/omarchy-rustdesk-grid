@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "yuri-c-m.rustgrid",
+  "name": "RustDesk Grid",
+  "version": "0.1.0",
+  "author": "yuri-c-m",
+  "description": "Several RustDesk sessions side by side in one floating panel",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "RustDesk Grid",
+    "description": "Several RustDesk sessions in one panel",
+    "category": "Network",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  },
+  "license": "MIT"
+}
