@@ -7,9 +7,11 @@ RustDesk window shown by a small Wayland compositor inside the panel.
 
 ## Requirements
 
-Omarchy, `rustdesk` and `qt6-wayland`.
+Omarchy, `rustdesk` and `qt6-wayland`. RustDesk must use its English interface: the panel reads
+window titles to recognise remote desktop sessions.
 
 ## Install
+
 
     omarchy plugin add https://github.com/Yuri-C-M/omarchy-rustdesk-grid.git --enable
 
@@ -26,6 +28,7 @@ connections and passwords are handled by RustDesk.
 ## Limitations
 
 - Video is rendered on the CPU.
+- Programs running as your user can open a window in the panel through its Wayland socket.
 - Copy and paste between the host and sessions is unlikely to work.
 - Compositor shortcuts act on your machine, not the remote one.
 - Lightly tested. A crash when opening a third session was reported; a fix is included but unconfirmed.

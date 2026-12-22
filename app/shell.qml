@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls as QQC
-import QtQuick.Controls
 import QtWayland.Compositor
 import QtWayland.Compositor.XdgShell
 import Quickshell
@@ -22,6 +21,7 @@ ShellRoot {
   property bool expanded: false
   property string form: ""          // "", "add", "rename" or "menu"
   property int picked: -1
+  onFormChanged: if (form === "add") { nameField.clear(); idField.clear() }
   property var sessions: ({})       // computer id -> tile index
   property int sessionCount: 0
   property var queue: []
@@ -29,6 +29,12 @@ ShellRoot {
   property int screenShift: 0
   readonly property var nestEnv: ({ WAYLAND_DISPLAY: "rustgrid", GDK_BACKEND: "wayland", DISPLAY: "", LIBGL_ALWAYS_SOFTWARE: "1" })
 
+  // IDs reach RustDesk as arguments, so none may look like an option.
+  function validId(id) { return typeof id === "string" && /^[A-Za-z0-9_][A-Za-z0-9_@.\-:]{2,80}$/.test(id) }
+  function connectTo(flag, id) {
+    if (!validId(id)) return
+    run([flag, id]); checkOutside.running = true
+  }
   function run(args) { Quickshell.execDetached({ command: ["rustdesk"].concat(args), environment: nestEnv }) }
   // Window titles start "id@hostname"; show the saved name in its place.
   function label(title) {
@@ -37,10 +43,19 @@ ShellRoot {
     var c = computers.find(c => c.id === id)
     return c && c.name !== c.id ? text.replace(/^\S+/, () => c.name) : text
   }
-  function save() { store.setText(JSON.stringify(computers, null, 2)) }
+  property bool storeBroken: false
+  function save() { if (!storeBroken) store.setText(JSON.stringify(computers, null, 2)) }
+  function load(raw) {
+    try {
+      var list = JSON.parse(raw)
+      if (!Array.isArray(list)) throw new Error("not a list")
+      computers = list.filter(c => c && validId(c.id)).map(c => ({ name: String(c.name || c.id).slice(0, 80), id: c.id }))
+      storeBroken = computers.length !== list.length
+    } catch (e) { storeBroken = true }
+  }
   function add(name, id) {
     id = id.replace(/\s/g, "")
-    if (!/^[A-Za-z0-9_][A-Za-z0-9_@.\-:]{2,80}$/.test(id)) return false
+    if (!validId(id)) return false
     computers = computers.filter(c => c.id !== id).concat([{ name: name.trim() || id, id: id }]); save(); return true
   }
   function rename(index, name) {
@@ -57,7 +72,7 @@ ShellRoot {
   Timer {
     interval: 1500; repeat: true; triggeredOnStart: true
     running: shell.queue.length > 0
-    onTriggered: { var id = shell.queue[0]; shell.queue = shell.queue.slice(1); shell.run(["--connect", id]) }
+    onTriggered: { var id = shell.queue[0]; shell.queue = shell.queue.slice(1); shell.connectTo("--connect", id) }
   }
   Timer { id: confirmTimeout; interval: 3000; onTriggered: shell.confirmDisconnect = false }
 
@@ -65,7 +80,7 @@ ShellRoot {
     id: store
     path: Quickshell.env("HOME") + "/.config/omarchy/rustgrid.json"
     printErrors: false
-    onLoaded: { try { shell.computers = JSON.parse(text()) } catch (e) { console.warn("bad rustgrid.json") } }
+    onLoaded: shell.load(text())
   }
   // Omarchy pushes a new theme to its own shell only. This panel runs apart,
   // so it watches the theme's name, written once the new files are in place.
@@ -84,11 +99,19 @@ ShellRoot {
     }
   }
 
+  property bool outside: false
+  Process {
+    id: checkOutside
+    command: ["sh", "-c", "for p in $(pgrep -u \"$(id -u)\" -x rustdesk); do e=$(tr '\\0' '\\n' < /proc/$p/environ 2>/dev/null) || continue; printf '%s\\n' \"$e\" | grep -qx WAYLAND_DISPLAY=rustgrid || { echo outside; exit; }; done"]
+    stdout: StdioCollector { onStreamFinished: shell.outside = text.indexOf("outside") === 0 }
+  }
+  Timer { interval: 5000; repeat: true; triggeredOnStart: true; running: shell.open; onTriggered: checkOutside.running = true }
+
   IpcHandler {
     target: "grid"
     function toggle(): void { shell.open = !shell.open }
     function expand(): void { shell.expanded = !shell.expanded }
-    function connect(id: string): void { shell.run(["--connect", id]) }
+    function connect(id: string): void { shell.connectTo("--connect", id) }
     function count(): int { return surfaces.count }
   }
 
@@ -204,7 +227,7 @@ ShellRoot {
                 + (online ? "\nClick to zoom" : "\nClick to connect") + " · right-click for more"
               onClicked: {
                 if (online) shell.zoomed = shell.zoomed === shell.sessions[modelData.id] ? -1 : shell.sessions[modelData.id]
-                else shell.run(["--connect", modelData.id])
+                else shell.connectTo("--connect", modelData.id)
               }
               onRightClicked: { var same = shell.picked === index; shell.picked = same ? -1 : index; shell.form = same ? "" : "menu" }
               Rectangle { visible: parent.online; width: 8; height: 8; radius: 4; color: shell.accent; anchors { right: parent.right; top: parent.top; margins: 3 } }
@@ -264,17 +287,17 @@ ShellRoot {
         Row {
           visible: shell.form === "menu"
           spacing: 4
-          function go(flag) { shell.run([flag, drawer.computer.id]); shell.form = ""; shell.picked = -1 }
+          function go(flag) { shell.connectTo(flag, drawer.computer.id); shell.form = ""; shell.picked = -1 }
           Icon { width: 36; text: "\u{F0379}"; tip: "Screen"; onClicked: parent.go("--connect") }
           Icon { width: 36; text: "\u{F024B}"; tip: "Files"; onClicked: parent.go("--file-transfer") }
           Icon { width: 36; text: "\u{F018D}"; tip: "Terminal"; onClicked: parent.go("--terminal") }
           Icon { width: 36; text: "\u{F03EB}"; tip: "Rename"; onClicked: { nameField.text = drawer.computer.name; shell.form = "rename"; nameField.forceActiveFocus() } }
           Icon { width: 36; text: "\u{F01B4}"; tip: "Remove"; onClicked: shell.remove(shell.picked) }
         }
-        Field { id: nameField; visible: shell.form === "add" || shell.form === "rename"; width: parent.width; placeholderText: "Name"; onAccepted: save.clicked() }
-        Field { id: idField; visible: shell.form === "add"; width: parent.width; placeholderText: "RustDesk ID"; onAccepted: save.clicked() }
+        Field { id: nameField; visible: shell.form === "add" || shell.form === "rename"; width: parent.width; placeholderText: "Name"; onAccepted: saveButton.clicked() }
+        Field { id: idField; visible: shell.form === "add"; width: parent.width; placeholderText: "RustDesk ID"; onAccepted: saveButton.clicked() }
         Btn {
-          id: save
+          id: saveButton
           visible: nameField.visible; width: parent.width; text: "Save"
           onClicked: {
             if (shell.form === "rename") shell.rename(shell.picked, nameField.text)
@@ -285,9 +308,20 @@ ShellRoot {
       }
     }
 
+    Label {
+      id: warning
+      visible: text !== ""
+      height: visible ? implicitHeight + 8 : 0
+      anchors { left: drawer.right; right: parent.right; top: parent.top; margins: Style.space(6) }
+      verticalAlignment: Text.AlignVCenter
+      color: Commons.Color.urgent
+      text: shell.storeBroken ? "rustgrid.json has errors, so changes won't be saved. Fix the file and reopen the panel."
+        : shell.outside ? "RustDesk is also running outside this panel. Quit it, or new sessions may open there." : ""
+    }
+
     Item {
       id: area
-      anchors { left: drawer.right; right: parent.right; top: parent.top; bottom: parent.bottom; margins: Style.space(6) }
+      anchors { left: drawer.right; right: parent.right; top: warning.bottom; bottom: parent.bottom; margins: Style.space(6) }
       readonly property int gap: 6
       readonly property int header: 28
       readonly property int minWidth: 360
@@ -359,7 +393,7 @@ ShellRoot {
             id: tile
             required property var model
             required property int index
-            readonly property string title: model.toplevel ? model.toplevel.title : ""
+            readonly property string title: (model.toplevel && model.toplevel.title) || ""
             readonly property bool home: title === "RustDesk" || title === ""
             readonly property string peer: title.split(/[@ ]/)[0]
             readonly property string kind: title.split(" - ").length > 2 ? title.split(" - ")[1] : ""
@@ -433,7 +467,7 @@ ShellRoot {
             WaylandQuickItem {
               id: view
               anchors.centerIn: parent
-              surface: tile.model.surface.surface
+              surface: tile.model.surface ? tile.model.surface.surface : null
               scale: width > 0 && height > 0 ? Math.min(stage.width / width, stage.height / height) : 1
               onSurfaceDestroyed: surfaces.remove(tile.index)
             }
