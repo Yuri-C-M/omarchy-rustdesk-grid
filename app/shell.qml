@@ -157,15 +157,18 @@ ShellRoot {
     implicitHeight: shell.expanded ? fullHeight : Math.min(fullHeight, Style.space(420))
     exclusionMode: ExclusionMode.Normal
     color: "transparent"
-    // Hidden, not destroyed, so sessions stay connected.
-    visible: shell.open
+    // Never unmapped: that destroys the window the sessions draw into, and they freeze.
+    mask: shell.open ? null : noInput
+    Region { id: noInput }
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "omarchy-rustgrid"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+    WlrLayershell.keyboardFocus: shell.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     BorderSurface {
       id: card
       anchors.fill: parent
+      // Hidden in place: moving the window makes the compositor slide it.
+      opacity: shell.open ? 1 : 0
       color: Commons.Color.popups.background
       borderSpec: Border.localOrSurfaceSpec("popups", "border", Commons.Color.popups.border, Commons.Color.popups.border, Math.max(1, Style.space(2)))
       radius: Style.cornerRadius
@@ -180,13 +183,15 @@ ShellRoot {
       property var output: null
       function attach() {
         var w = card.Window.window
-        if (!w || output) return
+        if (!w || (output && output.window === w)) return
+        var first = !output
+        if (output) output.destroy()
         output = outputComponent.createObject(nest, { window: w })
-        Qt.callLater(function() { shell.run([]) })
+        if (first) Qt.callLater(function() { shell.run([]) })
       }
       property Component outputComponent: Component { WaylandOutput { sizeFollowsWindow: true } }
     }
-    Timer { interval: 100; repeat: true; running: !nest.output; onTriggered: nest.attach() }
+    Timer { interval: 100; repeat: true; running: !nest.output || nest.output.window !== card.Window.window; onTriggered: nest.attach() }
     ListModel { id: surfaces; onCountChanged: shell.zoomed = -1 }
 
     Rectangle {
@@ -453,6 +458,8 @@ ShellRoot {
             Component.onCompleted: Qt.callLater(fit)
             // RustDesk restores its last window size after mapping, so ask again until it matches.
             property int tries: 0
+            Connections { target: nest; function onOutputChanged() { if (nest.output) { tile.size(stage.width, stage.height - 1); redraw.restart() } } }
+            Timer { id: redraw; interval: 500; onTriggered: stage.fit() }
             Timer {
               interval: 700; repeat: true
               running: tile.visible && stage.tries < 8 && (Math.abs(view.width - stage.width) > 4 || Math.abs(view.height - stage.height) > 4)
@@ -468,6 +475,7 @@ ShellRoot {
               id: view
               anchors.centerIn: parent
               surface: tile.model.surface ? tile.model.surface.surface : null
+              output: nest.output
               scale: width > 0 && height > 0 ? Math.min(stage.width / width, stage.height / height) : 1
               onSurfaceDestroyed: surfaces.remove(tile.index)
             }
