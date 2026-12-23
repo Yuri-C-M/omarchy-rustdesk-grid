@@ -105,7 +105,7 @@ ShellRoot {
     command: ["sh", "-c", "for p in $(pgrep -u \"$(id -u)\" -x rustdesk); do e=$(tr '\\0' '\\n' < /proc/$p/environ 2>/dev/null) || continue; printf '%s\\n' \"$e\" | grep -qx WAYLAND_DISPLAY=rustgrid || { echo outside; exit; }; done"]
     stdout: StdioCollector { onStreamFinished: shell.outside = text.indexOf("outside") === 0 }
   }
-  Timer { interval: 5000; repeat: true; triggeredOnStart: true; running: shell.open; onTriggered: checkOutside.running = true }
+  Timer { interval: 5000; repeat: true; triggeredOnStart: true; running: shell.open; onTriggered: { checkOutside.running = true; Style.scheduleRefresh() } }
 
   IpcHandler {
     target: "grid"

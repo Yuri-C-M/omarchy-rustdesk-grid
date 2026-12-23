@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "yuri-c-m.rustgrid",
   "name": "RustDesk Grid",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "author": "yuri-c-m",
   "description": "Several RustDesk sessions side by side in one floating panel",
   "kinds": [
