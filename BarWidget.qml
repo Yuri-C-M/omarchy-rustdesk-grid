@@ -16,6 +16,6 @@ BarWidget {
     bar: root.bar
     text: "\u{F0379}"
     tooltipText: "RustDesk Grid"
-    onPressed: Quickshell.execDetached(["sh", root.script])
+    onPressed: Quickshell.execDetached(["sh", root.script, root.QsWindow.window?.screen?.name ?? ""])
   }
 }

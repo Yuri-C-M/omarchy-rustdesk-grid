@@ -26,7 +26,8 @@ ShellRoot {
   property int sessionCount: 0
   property var queue: []
   property bool confirmDisconnect: false
-  property int screenShift: 0
+  // The screen the panel is on; empty means the largest.
+  property string screenName: Quickshell.env("RUSTGRID_SCREEN") || ""
   readonly property var nestEnv: ({ WAYLAND_DISPLAY: "rustgrid", GDK_BACKEND: "wayland", DISPLAY: "", LIBGL_ALWAYS_SOFTWARE: "1" })
 
   // IDs reach RustDesk as arguments, so none may look like an option.
@@ -110,6 +111,12 @@ ShellRoot {
   IpcHandler {
     target: "grid"
     function toggle(): void { shell.open = !shell.open }
+    // From a bar button: show on that bar's screen, hide if already there.
+    function toggleOn(name: string): void {
+      if (shell.open && (name === "" || (win.screen && win.screen.name === name))) { shell.open = false; return }
+      if (name !== "") shell.screenName = name
+      shell.open = true
+    }
     function expand(): void { shell.expanded = !shell.expanded }
     function connect(id: string): void { shell.connectTo("--connect", id) }
     function count(): int { return surfaces.count }
@@ -146,9 +153,9 @@ ShellRoot {
 
   PanelWindow {
     id: win
-    // Starts on the largest screen; the Monitor button moves it on.
+    // Follows the bar button that opened it; the Monitor button moves it on.
     readonly property var bySize: Array.from(Quickshell.screens).sort((a, b) => b.width * b.height - a.width * a.height)
-    screen: bySize[shell.screenShift % bySize.length]
+    screen: Quickshell.screens.find(s => s.name === shell.screenName) || bySize[0]
     // Sits under the bar like the other panels.
     anchors { top: true; right: true }
     margins { top: Style.gapsOut; right: Style.gapsOut }
@@ -249,7 +256,7 @@ ShellRoot {
         anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 4 }
         component Small: Icon { width: railBottom.columns === 2 ? 23 : 44; height: 30; bordered: false; fontSize: Style.font.body }
         Small { text: "\u{F02DC}"; tip: "RustDesk home and settings"; selected: shell.showHome; onClicked: shell.showHome = !shell.showHome }
-        Small { visible: Quickshell.screens.length > 1; text: "\u{F037A}"; tip: "Move to other monitor"; onClicked: shell.screenShift++ }
+        Small { visible: Quickshell.screens.length > 1; text: "\u{F037A}"; tip: "Move to other monitor"; onClicked: shell.screenName = Quickshell.screens[(Array.from(Quickshell.screens).indexOf(win.screen) + 1) % Quickshell.screens.length].name }
         Small { text: shell.expanded ? "\u{F0294}" : "\u{F0293}"; tip: shell.expanded ? "Shrink panel" : "Expand panel"; onClicked: shell.expanded = !shell.expanded }
         Small { text: "\u{F0209}"; tip: "Hide panel (stays connected)"; onClicked: shell.open = false }
         Small {

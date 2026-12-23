@@ -9,4 +9,11 @@ for cmd in quickshell rustdesk; do
 done
 ln -sfn "$src/shell.qml" "$app/shell.qml"
 for d in Ui Commons; do ln -sfn "${OMARCHY_PATH:-/usr/share/omarchy}/shell/$d" "$app/$d"; done
-qs ipc -p "$app" call grid toggle >/dev/null 2>&1 || exec quickshell -n -d -p "$app"
+# $1 is the screen of the bar that was clicked. A panel started by an older
+# version has no toggleOn, so fall back to a plain toggle.
+# (qs exits 0 for a missing function, so look for it first.)
+if qs ipc -p "$app" show 2>/dev/null | grep -q toggleOn; then
+  exec qs ipc -p "$app" call grid toggleOn "${1:-}"
+fi
+qs ipc -p "$app" call grid toggle >/dev/null 2>&1 && exit
+RUSTGRID_SCREEN="${1:-}" exec quickshell -n -d -p "$app"
